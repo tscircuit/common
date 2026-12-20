@@ -17,7 +17,7 @@ type ReactElementLike = {
     children?: unknown
     manufacturerPartNumber?: string
     supplierPartNumbers?: {
-      jlcpcb?: string[]
+      jlcpcb?: string | string[]
     }
   }
   type?: unknown
@@ -210,6 +210,17 @@ const listTsxFiles = async (directory: string): Promise<string[]> => {
 const isReactElementLike = (value: unknown): value is ReactElementLike =>
   typeof value === "object" && value !== null && "type" in value
 
+const normalizeJlcpcbPartNumbers = (
+  value: string | string[] | undefined,
+): string[] =>
+  Array.isArray(value)
+    ? value.filter(
+        (partNumber): partNumber is string => typeof partNumber === "string",
+      )
+    : typeof value === "string"
+      ? [value]
+      : []
+
 const collectJlcpcbElements = (
   value: unknown,
   elements: ReactElementLike[],
@@ -224,8 +235,10 @@ const collectJlcpcbElements = (
 
   if (!isReactElementLike(value)) return
 
-  const partNumbers = value.props?.supplierPartNumbers?.jlcpcb
-  if (partNumbers?.some((partNumber) => /^C\d+$/.test(partNumber))) {
+  const partNumbers = normalizeJlcpcbPartNumbers(
+    value.props?.supplierPartNumbers?.jlcpcb,
+  )
+  if (partNumbers.some((partNumber) => /^C\d+$/.test(partNumber))) {
     elements.push(value)
   }
 
@@ -269,14 +282,27 @@ const findElementForCandidate = (
   candidate: SourceCandidate,
 ): ReactElementLike | undefined =>
   elements.find((element) =>
-    element.props?.supplierPartNumbers?.jlcpcb?.some((partNumber) =>
-      candidate.jlcpcbPartNumbers.includes(partNumber),
+    normalizeJlcpcbPartNumbers(element.props?.supplierPartNumbers?.jlcpcb).some(
+      (partNumber) => candidate.jlcpcbPartNumbers.includes(partNumber),
     ),
   )
 
 const getCircuitJsonForElement = async (element: ReactElementLike) => {
+  const normalizedElement =
+    typeof element.props?.supplierPartNumbers?.jlcpcb === "string"
+      ? {
+          ...element,
+          props: {
+            ...element.props,
+            supplierPartNumbers: {
+              ...element.props.supplierPartNumbers,
+              jlcpcb: [element.props.supplierPartNumbers.jlcpcb],
+            },
+          },
+        }
+      : element
   const circuit = new Circuit()
-  circuit.add(element as any)
+  circuit.add(normalizedElement as any)
   await circuit.renderUntilSettled()
   return circuit.getCircuitJson()
 }
@@ -329,7 +355,11 @@ const parseCliOptions = (args: string[]): CliOptions => {
     if (argument === "--write") {
       write = true
     } else if (argument.startsWith("--threshold=")) {
-      threshold = Number(argument.slice("--threshold=".length))
+      const rawThreshold = argument.slice("--threshold=".length).trim()
+      if (!rawThreshold) {
+        throw new Error("--threshold must be a number from 0 to 1")
+      }
+      threshold = Number(rawThreshold)
     } else if (!argument.startsWith("--")) {
       roots.push(argument)
     }

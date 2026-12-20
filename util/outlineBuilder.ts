@@ -85,6 +85,10 @@ export class OutlineBuilder {
   }
 
   corner({ radius, turn }: CornerOptions): this {
+    if (!Number.isFinite(radius) || radius < 0) {
+      throw new Error("Corner radius must be a non-negative finite number")
+    }
+
     if (this.points.length < 2) {
       throw new Error("Need at least two points to create a corner")
     }
@@ -93,6 +97,12 @@ export class OutlineBuilder {
       throw new Error(
         "Cannot create a corner without a known incoming direction",
       )
+    }
+
+    if (radius === 0) {
+      const { dir: outgoingDir } = this.outgoingFor(this.lastDirection, turn)
+      this.lastDirection = outgoingDir
+      return this
     }
 
     const ix = this.currentX
@@ -181,6 +191,14 @@ export class OutlineBuilder {
     y: number,
     { radius, sweep = true, segments = 16 }: ArcOptions,
   ): this {
+    if (!Number.isFinite(radius) || radius <= 0) {
+      throw new Error("Arc radius must be a positive finite number")
+    }
+
+    if (!Number.isInteger(segments) || segments < 1) {
+      throw new Error("Arc segments must be a positive integer")
+    }
+
     const start = { x: this.currentX, y: this.currentY }
     const end = { x, y }
 
@@ -193,7 +211,10 @@ export class OutlineBuilder {
 
     if (dist === 0) return this
 
-    const h = Math.sqrt(Math.max(0, radius * radius - (dist / 2) ** 2))
+    const effectiveRadius = Math.max(radius, dist / 2)
+    const h = Math.sqrt(
+      Math.max(0, effectiveRadius * effectiveRadius - (dist / 2) ** 2),
+    )
 
     const perpX = -dy / dist
     const perpY = dx / dist
@@ -211,8 +232,8 @@ export class OutlineBuilder {
     for (let i = 1; i <= segments; i++) {
       const t = i / segments
       const angle = startAngle + sweepAngle * t
-      const px = cx + radius * Math.cos(angle)
-      const py = cy + radius * Math.sin(angle)
+      const px = cx + effectiveRadius * Math.cos(angle)
+      const py = cy + effectiveRadius * Math.sin(angle)
       this.points.push({ x: px, y: py })
     }
 
